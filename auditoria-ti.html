@@ -7,11 +7,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-/* VOICE: sobrio, de papel de trabajo de auditoría; claro y directo.
-   IDEA: una cédula de auditoría que se llena control por control y se convierte en informe.
-   PICTURE: la propia lista de verificación + tablero vivo de cumplimiento y matriz de riesgo.
-   COLOUR and TYPE: blanco, tinta #121212, rojo #e3120b para riesgo alto, pizarra #2e6f8e; Source Serif 4 + Inter.
-   LAYOUT: banda superior con datos y resumen, pestañas, una columna de trabajo. */
+/* Colores: light-dark(claro, oscuro) sigue el tema del sistema.
+   --red alto / No cumple · --amb medio / Parcial · --ok bajo / Cumple */
 :root{color-scheme:light dark;--bg:light-dark(#fff,#10191e);--ink:light-dark(#121212,#e9eef1);--mut:light-dark(#5b6670,#9fb0bb);--pan:light-dark(#e3ecf0,#1a2a33);--line:light-dark(#d3dde2,#2c3e48);--red:light-dark(#e3120b,#ff5a4f);--sl:light-dark(#2e6f8e,#6bb3d6);--amb:light-dark(#b86e00,#f0a93b);--ok:light-dark(#2f7d4f,#5cc489);--card:light-dark(#fff,#132129)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
@@ -165,8 +162,9 @@ details.add{background:var(--pan);padding:12px 16px;border-radius:4px;margin:10p
 
 <section class="band view" id="v-respaldo"><div class="wrap" style="max-width:860px">
  <h2 style="font-size:30px">Respaldo del trabajo</h2>
- <p>El avance se guarda en este navegador. Para pasarlo a otro equipo o a un compañero, copie el respaldo y péguelo en el otro navegador.</p>
+ <p>El avance se guarda en el servidor y también en este navegador, por si el servidor no está disponible. Para pasarlo a otro equipo o a un compañero, copie el respaldo y péguelo en el otro navegador.</p>
  <div class="toolbar"><button class="btn" id="bk">Copiar respaldo</button><button class="btn alt" id="ld">Cargar respaldo pegado</button><button class="btn alt" id="demo">Cargar ejemplo de demostración</button><button class="btn alt" id="rs">Reiniciar todo</button></div>
+ <div class="toolbar"><span class="small" id="sync-msg" role="status" aria-live="polite">Conectando con el servidor…</span><button class="btn alt" id="sync-retry">Reintentar conexión</button></div>
  <textarea id="bx" style="min-height:180px" placeholder="Pegue aquí un respaldo para cargarlo"></textarea>
  <p class="small" id="bm"></p>
  <p class="small">El ejemplo de demostración llena estados ficticios para practicar; no son hallazgos reales de ninguna empresa.</p>
@@ -175,6 +173,7 @@ details.add{background:var(--pan);padding:12px 16px;border-radius:4px;margin:10p
 
 <script>
 {
+// Dominios: [nombre, marcos de referencia]. Los controles los referencian por índice.
 const DOM=[
  ["Gobierno y organización","COBIT APO01 · EDM01"],
  ["Gestión de riesgos","COBIT APO12 · EDM03"],
@@ -184,7 +183,11 @@ const DOM=[
  ["Protección de información (DLP)","COBIT APO14 · ISO/IEC 27001"],
  ["Activos e inventario","COBIT BAI09 · ISO/IEC 27001"],
  ["Garantías y SLA","COBIT BAI09 · contratos de proveedores"]];
-// id, dominio, pregunta, referencias, evidencia, condición, efecto, recomendación, impacto(1-3)
+// Catálogo de controles. Cada control es un arreglo con estas posiciones:
+// [0] id · [1] índice del dominio en DOM · [2] pregunta · [3] referencias (separadas por " · ")
+// [4] evidencia a solicitar · [5] condición del hallazgo · [6] efecto · [7] recomendación
+// [8] impacto (1 bajo, 2 medio, 3 alto)
+// Los controles propios del usuario usan la misma forma y su id empieza con "P".
 const C=[
 ["G1",0,"¿Existe un organigrama de TI aprobado y vigente?","APO01 · Manual de TI","Organigrama firmado y fecha de aprobación; validar número real de puestos.","El organigrama de TI no está aprobado o no coincide con los puestos reales.","Funciones sin responsable claro o duplicadas.","Actualizar y aprobar el organigrama de TI, conciliando puestos reales y documentados.",2],
 ["G2",0,"¿Las funciones y responsabilidades de cada puesto de TI están documentadas?","APO01","Descriptores de puesto de gerencia, soporte, infraestructura y desarrollo.","Las responsabilidades por puesto no están documentadas de forma completa.","Dependencia de personas clave y falta de segregación de funciones.","Elaborar descriptores de puesto y una matriz de responsabilidades (RACI) para TI.",2],
@@ -212,19 +215,44 @@ const C=[
 const SN={c:"Cumple",p:"Parcial",n:"No cumple",e:"Sin evidencia",x:"No aplica"};
 const PL={Alto:"0–30 días",Medio:"31–90 días",Bajo:"91–180 días"};
 const today=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
+// Evaluación vacía. Estructura del estado S:
+// h datos generales · s estado por control · n observaciones por control
+// f ediciones a hallazgos automáticos · m hallazgos manuales · cc controles propios
 const blank=()=>({h:{emp:"",area:"Departamento de Tecnologías de Información",eq:"",fecha:today(),marco:"COBIT 2019 e ISO/IEC 27001",pol:""},s:{},n:{},f:{},m:[],cc:[]});
-let S;try{S={...blank(),...JSON.parse(localStorage.getItem("audTI"))}}catch(e){S=blank()}
-const save=()=>{try{localStorage.setItem("audTI",JSON.stringify(S))}catch(e){}};
+// Completa un estado cargado con los valores por defecto y descarta partes con tipo inválido.
+const normalizeState=o=>{const b=blank();if(!o||typeof o!=="object"||Array.isArray(o))return b;return {...b,...o,h:{...b.h,...(o.h&&typeof o.h==="object"?o.h:{})},s:o.s&&typeof o.s==="object"?o.s:{},n:o.n&&typeof o.n==="object"?o.n:{},f:o.f&&typeof o.f==="object"?o.f:{},m:Array.isArray(o.m)?o.m:[],cc:Array.isArray(o.cc)?o.cc:[]}};
+let S;try{S=normalizeState(JSON.parse(localStorage.getItem("audTI")))}catch(e){S=blank()}
+// syncC() reconstruye C = catálogo original + controles propios del usuario.
 const BASE=C.slice();const syncC=()=>{C.length=0;BASE.forEach(c=>C.push(c));(S.cc||[]).forEach(c=>C.push(c))};syncC();
+// Escapa texto antes de insertarlo en HTML (evita inyección de código).
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const $=id=>document.getElementById(id);
+// Nivel de riesgo = probabilidad × impacto (1–3 cada uno): 6–9 Alto, 3–5 Medio, 1–2 Bajo.
 const lvl=(p,i)=>{const r=p*i;return r>=6?"Alto":r>=3?"Medio":"Bajo"};
+let apiAvailable=false,saveTimer=0,saveQueue=Promise.resolve();
+const setSyncStatus=(message,state)=>{const el=$("sync-msg");el.textContent=message;el.dataset.state=state||""};
+// Guarda en el servidor 400 ms después del último cambio, en orden (saveQueue).
+// Si falla, se detiene hasta que el usuario pulse "Reintentar conexión".
+function queueBackendSave(){
+ if(!apiAvailable)return;
+ clearTimeout(saveTimer);setSyncStatus("Cambios pendientes de guardar en el servidor…","pending");
+ saveTimer=setTimeout(()=>{
+  const snapshot=JSON.stringify(S);
+  saveQueue=saveQueue.then(async()=>{
+   const response=await fetch("/api/state",{method:"PUT",headers:{"Content-Type":"application/json"},body:snapshot});
+   if(!response.ok){const result=await response.json().catch(()=>({}));throw new Error(result.error||"El servidor rechazó el guardado.")}
+   const result=await response.json();setSyncStatus("Guardado en el servidor · "+new Date(result.savedAt).toLocaleTimeString(),"saved");
+  }).catch(error=>{apiAvailable=false;setSyncStatus("No se pudo guardar en el servidor. Los cambios siguen en este navegador; reintente la conexión.","error");console.error("Error al sincronizar la evaluación:",error)});
+ },400);
+}
+// Guarda el estado: al instante en el navegador (localStorage) y luego en el servidor.
+const save=()=>{try{localStorage.setItem("audTI",JSON.stringify(S))}catch(error){setSyncStatus("No se pudo guardar en este navegador; revise el espacio disponible.","error");console.error("Error al guardar la evaluación local:",error)}queueBackendSave()};
 
-// datos generales
+// Datos generales: cada campo de S.h con el id de su input.
 const HF={emp:"f-emp",area:"f-area",eq:"f-eq",fecha:"f-fecha",marco:"f-marco",pol:"f-pol"};
 for(const k in HF){const el=$(HF[k]);el.value=S.h[k]||"";el.addEventListener("input",()=>{S.h[k]=el.value;save();renderDoc()})}
 
-// filtro dominios
+// Agregar un control propio (ids P1, P2…).
 $("c-dom").innerHTML=DOM.map((d,i)=>`<option value="${i}">${esc(d[0])}</option>`).join("");
 $("c-add").addEventListener("click",()=>{const q=$("c-q").value.trim();if(!q){$("c-msg").textContent="Escriba la pregunta de control.";return}
  S.ccn=(S.ccn||0)+1;const id="P"+S.ccn;const ef=$("c-ef").value.trim(),rec=$("c-rec").value.trim();
@@ -233,6 +261,10 @@ $("c-add").addEventListener("click",()=>{const q=$("c-q").value.trim();if(!q){$(
  ["c-q","c-ref","c-ev","c-ef","c-rec"].forEach(k=>$(k).value="");syncC();save();renderAll();$("c-msg").textContent="Control "+id+" agregado al final de su dominio."});
 $("fd").innerHTML+=DOM.map((d,i)=>`<option value="${i}">${esc(d[0])}</option>`).join("");
 
+// Lista de hallazgos, de mayor a menor riesgo:
+// - Automáticos: controles en Parcial o No cumple; usan el catálogo salvo ediciones en S.f.
+//   Probabilidad por defecto 3 (No cumple) o 2 (Parcial); impacto, el del control.
+// - Manuales: los de S.m, con ids X1, X2…
 function findings(){
  const out=[];
  C.forEach(c=>{const st=S.s[c[0]];if(st!=="p"&&st!=="n")return;
@@ -246,6 +278,8 @@ function findings(){
  return out.sort((a,b)=>b.p*b.i-a.p*a.i);
 }
 
+// Indicadores del encabezado y cumplimiento por dominio:
+// (Cumple + 0,5 × Parcial) / evaluados; "Sin evidencia" y "No aplica" no cuentan.
 function renderSum(){
  const ev=C.filter(c=>S.s[c[0]]).length;
  const F=findings();const alto=F.filter(f=>f.lv==="Alto").length;
@@ -259,6 +293,7 @@ function renderSum(){
  $("nh").textContent=F.length?"("+F.length+")":"";
 }
 
+// Vista 1: controles filtrados por búsqueda, dominio y estado ("-" = sin evaluar).
 function renderList(){
  const q=$("q").value.toLowerCase(),fd=$("fd").value,fs=$("fs").value;
  let h="";
@@ -275,6 +310,7 @@ function renderList(){
  });
  $("list").innerHTML=h||`<div class="empty">Ningún control coincide con el filtro.</div>`;
 }
+// Quitar un control propio, o marcar/desmarcar el estado de un control.
 $("list").addEventListener("click",e=>{const rm=e.target.dataset.rm;if(rm){S.cc=S.cc.filter(c=>c[0]!==rm);delete S.s[rm];delete S.n[rm];delete S.f[rm];syncC();save();renderAll();return}
  const b=e.target.closest("button[data-c]");if(!b)return;
  const id=b.dataset.c;S.s[id]=S.s[id]===b.dataset.s?undefined:b.dataset.s;if(!S.s[id])delete S.s[id];
@@ -282,7 +318,9 @@ $("list").addEventListener("click",e=>{const rm=e.target.dataset.rm;if(rm){S.cc=
 $("list").addEventListener("input",e=>{const t=e.target.dataset.n;if(!t)return;S.n[t]=e.target.value;save();renderDoc()});
 ["q","fd","fs"].forEach(id=>$(id).addEventListener("input",renderList));
 
+// Campos de un hallazgo: [clave, etiqueta, ancho completo (1) o media columna (0)].
 const FLD=[["cond","Condición (lo que se encontró)",1],["crit","Criterio (norma o política)",0],["causa","Causa (por qué ocurre)",0],["ef","Efecto / riesgo",1],["rec","Recomendación",1],["resp","Responsable",0]];
+// Vista 2: matriz de riesgo y tarjetas editables de los hallazgos.
 function renderF(){
  const F=findings();
  let mx=`<div class="h"></div>`+[1,2,3].map(i=>`<div class="h">Impacto ${["bajo","medio","alto"][i-1]}</div>`).join("");
@@ -298,6 +336,7 @@ function renderF(){
  ${f.auto?"":`<label class="w">Título<input data-f="${f.id}" data-k="t" value="${esc(f.t)}"></label><div class="w"><button class="btn alt" data-del="${f.k}">Eliminar hallazgo manual</button></div>`}
  </div></article>`).join(""):`<div class="empty"><b>Aún no hay hallazgos.</b> Marque controles como Parcial o No cumple en la pestaña 1, o agregue un hallazgo manual.</div>`;
 }
+// Guarda un cambio en un hallazgo: manuales (X…) en S.m, automáticos en S.f.
 function setF(id,k,v){
  if(id[0]==="X"){S.m[+id.slice(1)-1][k]=v}else{(S.f[id]=S.f[id]||{})[k]=v}
  save();renderSum();renderDoc();
@@ -306,6 +345,7 @@ $("flist").addEventListener("input",e=>{const t=e.target;if(!t.dataset.f)return;
 $("flist").addEventListener("click",e=>{const d=e.target.dataset.del;if(d===undefined)return;S.m.splice(+d,1);save();renderAll()});
 $("addm").addEventListener("click",()=>{S.m.push({t:"Nuevo hallazgo",dom:"Otro",cond:"",crit:"",causa:"",ef:"",rec:"",resp:"Gerencia de TI",p:2,i:2});save();renderAll()});
 
+// Cifras que usa el informe.
 function propData(){
  const F=findings(),H=S.h;
  const ev=C.filter(c=>["c","p","n"].includes(S.s[c[0]]));
@@ -314,6 +354,7 @@ function propData(){
  const cum=C.filter(c=>S.s[c[0]]==="c");
  return {F,H,ev,pct,pend,cum,cnt:l=>F.filter(f=>f.lv===l).length};
 }
+// Vista 3: genera el informe de hallazgos y propuesta.
 function renderDoc(){
  const {F,H,ev,pct,pend,cum,cnt}=propData();
  $("doc").innerHTML=`<p class="small">Propuesta de auditoría · ${esc(H.fecha)}</p>
@@ -339,10 +380,11 @@ $("cp").addEventListener("click",async()=>{
  catch(e){$("cpm").textContent="El navegador no permitió copiar; seleccione el texto del informe manualmente."}
 });
 
-// respaldo
+// Pestaña Respaldo: copiar, cargar, reiniciar y cargar ejemplo.
 $("bk").addEventListener("click",async()=>{const t=JSON.stringify(S);$("bx").value=t;
  try{await navigator.clipboard.writeText(t);$("bm").textContent="Respaldo copiado al portapapeles."}catch(e){$("bm").textContent="Respaldo mostrado en el cuadro; cópielo manualmente."}});
-$("ld").addEventListener("click",()=>{try{const o=JSON.parse($("bx").value);if(!o.h||!o.s)throw 0;S={...blank(),...o};syncC();save();loadH();renderAll();$("bm").textContent="Respaldo cargado."}catch(e){$("bm").textContent="El texto pegado no es un respaldo válido."}});
+$("ld").addEventListener("click",()=>{try{const o=JSON.parse($("bx").value);if(!o.h||!o.s)throw 0;S=normalizeState(o);syncC();save();loadH();renderAll();$("bm").textContent="Respaldo cargado."}catch(e){$("bm").textContent="El texto pegado no es un respaldo válido."}});
+// Reiniciar pide un segundo clic en menos de 4 s para confirmar.
 let armed=0;
 $("rs").addEventListener("click",()=>{if(!armed){armed=1;$("rs").textContent="Pulse otra vez para confirmar";setTimeout(()=>{armed=0;$("rs").textContent="Reiniciar todo"},4000);return}
  S=blank();syncC();save();loadH();renderAll();armed=0;$("rs").textContent="Reiniciar todo";$("bm").textContent="Se reinició la evaluación."});
@@ -353,12 +395,37 @@ $("demo").addEventListener("click",()=>{S=blank();S.h.emp="Empresa de ejemplo S.
 function loadH(){for(const k in HF)$(HF[k]).value=S.h[k]||""}
 
 function renderAll(){renderSum();renderList();renderF();renderDoc()}
+// Muestra la pestaña indicada en la URL (#evaluacion, #hallazgos…).
 function route(){const v=(location.hash||"#evaluacion").slice(1);const ok=["evaluacion","hallazgos","propuesta","respaldo"].includes(v)?v:"evaluacion";
  document.querySelectorAll(".view").forEach(s=>s.classList.toggle("on",s.id==="v-"+ok));
  document.querySelectorAll("nav.tabs a").forEach(a=>a.classList.toggle("on",a.dataset.v===ok));
  if(ok==="hallazgos")renderF();if(ok==="propuesta")renderDoc()}
 window.addEventListener("hashchange",route);
-renderAll();route();
+// Arranque: bloquea la página mientras consulta al servidor.
+// Usa la evaluación del servidor si existe; si está vacío, le sube la del navegador;
+// si no responde, trabaja solo con la copia del navegador.
+async function boot(){
+ const top=document.querySelector(".top"),tabs=document.querySelector("nav.tabs"),main=document.querySelector("main");
+ [top,tabs,main].forEach(el=>{el.inert=true;el.setAttribute("aria-busy","true")});
+ let hasServerState=false;
+ try{
+  const response=await fetch("/api/state");
+  if(!response.ok)throw new Error("El servidor no pudo cargar la evaluación.");
+  const result=await response.json();apiAvailable=true;
+  if(result.state){S=normalizeState(result.state);hasServerState=true;setSyncStatus("Evaluación cargada desde el servidor.","saved")}
+  else setSyncStatus("Servidor conectado. Preparando el guardado inicial…","pending");
+ }catch(error){apiAvailable=false;setSyncStatus("Servidor no disponible. Los cambios se guardarán en este navegador.","error");console.error("No se pudo cargar la evaluación del servidor:",error)}
+ syncC();loadH();renderAll();route();
+ [top,tabs,main].forEach(el=>{el.inert=false;el.removeAttribute("aria-busy")});
+ if(apiAvailable&&!hasServerState)queueBackendSave();
+}
+$("sync-retry").addEventListener("click",async()=>{
+ const button=$("sync-retry");button.disabled=true;setSyncStatus("Intentando conectar con el servidor…","pending");
+ try{const response=await fetch("/api/health");if(!response.ok)throw new Error("El servidor no está disponible.");apiAvailable=true;setSyncStatus("Conectado. Sincronizando la evaluación actual…","pending");queueBackendSave()}
+ catch(error){apiAvailable=false;setSyncStatus("No se pudo conectar. Los cambios siguen guardados en este navegador.","error");console.error("Error al reconectar con el servidor:",error)}
+ finally{button.disabled=false}
+});
+boot();
 }
 </script>
 </body>
