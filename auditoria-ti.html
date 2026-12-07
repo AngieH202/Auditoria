@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Asistente de Auditoría TI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: sobrio, de papel de trabajo de auditoría; claro y directo.
+   IDEA: una cédula de auditoría que se llena control por control y se convierte en informe.
+   PICTURE: la propia lista de verificación + tablero vivo de cumplimiento y matriz de riesgo.
+   COLOUR and TYPE: blanco, tinta #121212, rojo #e3120b para riesgo alto, pizarra #2e6f8e; Source Serif 4 + Inter.
+   LAYOUT: banda superior con datos y resumen, pestañas, una columna de trabajo. */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#10191e);--ink:light-dark(#121212,#e9eef1);--mut:light-dark(#5b6670,#9fb0bb);--pan:light-dark(#e3ecf0,#1a2a33);--line:light-dark(#d3dde2,#2c3e48);--red:light-dark(#e3120b,#ff5a4f);--sl:light-dark(#2e6f8e,#6bb3d6);--amb:light-dark(#b86e00,#f0a93b);--ok:light-dark(#2f7d4f,#5cc489);--card:light-dark(#fff,#132129)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Source Serif 4",Georgia,serif;font-weight:600;line-height:1.1;text-wrap:balance;margin:0}
+.band{padding:clamp(24px,4vw,52px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+input,select,textarea,button{font:inherit;font-size:16px;color:inherit}
+input,select,textarea{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:9px 10px;width:100%;min-height:44px}
+textarea{min-height:70px;resize:vertical}
+:focus-visible{outline:3px solid var(--sl);outline-offset:2px}
+.btn{min-height:44px;padding:0 16px;border-radius:6px;border:1px solid var(--ink);background:var(--ink);color:var(--bg);cursor:pointer;font-weight:600}
+.btn.alt{background:transparent;color:var(--ink)}
+.small{font-size:13px;color:var(--mut)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{border-top:6px solid var(--red)}
+.tab0{display:inline-block;background:var(--red);color:#fff;font-size:13px;font-weight:600;padding:3px 10px;margin-bottom:14px}
+.hgrid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(20px,4vw,48px);margin-top:18px}
+.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.fields label{font-size:13px;color:var(--mut);display:grid;gap:4px}
+.sum{background:var(--pan);padding:20px;border-radius:4px}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.kpi b{display:block;font-family:"Source Serif 4",serif;font-size:clamp(26px,4vw,36px);line-height:1}
+.kpi span{font-size:13px;color:var(--mut)}
+.bars .r{display:grid;grid-template-columns:9.5em minmax(0,1fr) 3em;gap:8px;align-items:center;font-size:13px;margin:5px 0}
+.bars .t{height:10px;background:var(--bg);border-radius:5px;overflow:hidden}.bars .t i{display:block;height:100%;background:var(--sl);transition:width .4s}
+.bars .r em{font-style:normal;text-align:right;white-space:nowrap}
+@media(max-width:800px){.hgrid{grid-template-columns:1fr}}
+@media(max-width:480px){.fields{grid-template-columns:1fr}.kpis{grid-template-columns:repeat(2,1fr)}.bars .r{grid-template-columns:7.5em minmax(0,1fr) 3em}}
+</style>
+<header class="band top">
+ <div class="wrap">
+  <span class="tab0">Auditoría Informática</span>
+  <h1 style="font-size:clamp(32px,5vw,48px)">Del control evaluado al hallazgo y la propuesta</h1>
+  <p class="small" style="max-width:68ch;margin:10px 0 0;font-size:15px">Evalúe cada control con evidencia. Lo que no cumple se convierte en hallazgo con criterio, efecto y recomendación; lo que aún no tiene evidencia queda como pendiente de verificación, no como hallazgo.</p>
+  <div class="hgrid">
+   <div class="fields">
+    <label>Empresa auditada<input id="f-emp" placeholder="Nombre de la empresa"></label>
+    <label>Área evaluada<input id="f-area"></label>
+    <label>Equipo auditor<input id="f-eq" placeholder="Nombres del grupo"></label>
+    <label>Fecha de la evaluación<input id="f-fecha" type="date"></label>
+    <label>Marco de referencia<input id="f-marco"></label>
+    <label>Políticas internas revisadas<input id="f-pol" placeholder="Ej. Manual de TI, política de cuentas"></label>
+   </div>
+   <div class="sum" aria-live="polite">
+    <div class="kpis" id="kpis"></div>
+    <div class="bars" id="bars"></div>
+   </div>
+  </div>
+ </div>
+</header>
+
+<style>
+nav.tabs{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+nav.tabs .wrap{display:flex;gap:4px;overflow-x:auto;padding:0 max(5vw,16px)}
+nav.tabs a{flex:none;padding:14px 16px;color:var(--mut);text-decoration:none;font-weight:600;border-bottom:3px solid transparent}
+nav.tabs a.on{color:var(--ink);border-color:var(--red)}
+.view{display:none}.view.on{display:block}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:18px}
+.toolbar select,.toolbar input{width:auto;flex:1 1 180px}
+</style>
+<nav class="tabs"><div class="wrap">
+ <a href="#evaluacion" data-v="evaluacion">1 · Evaluar controles</a>
+ <a href="#hallazgos" data-v="hallazgos">2 · Hallazgos <span id="nh"></span></a>
+ <a href="#propuesta" data-v="propuesta">3 · Propuesta</a>
+ <a href="#respaldo" data-v="respaldo">Respaldo</a>
+</div></nav>
+
+<style>
+.dom{margin:28px 0 8px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;border-bottom:2px solid var(--ink);padding-bottom:6px}
+.dom h2{font-size:24px}.dom span{font-size:13px;color:var(--mut)}
+.ctl{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:14px 24px;padding:16px 0;border-bottom:1px solid var(--line)}
+.ctl h3{font-family:Inter,sans-serif;font-size:16px;font-weight:600;line-height:1.4}
+.ref{display:inline-block;font-size:13px;background:var(--pan);padding:1px 8px;border-radius:3px;margin:6px 6px 0 0}
+.ev{font-size:13px;color:var(--mut);margin:6px 0 0}
+.st{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+details.add{background:var(--pan);padding:12px 16px;border-radius:4px;margin:10px 0 6px}details.add summary{cursor:pointer;font-weight:600;min-height:28px}
+.st button{min-height:40px;padding:0 12px;border:1px solid var(--line);background:var(--card);border-radius:20px;cursor:pointer;font-size:14px}
+.st button[aria-pressed=true][data-s=c]{background:var(--ok);border-color:var(--ok);color:#fff}
+.st button[aria-pressed=true][data-s=p]{background:var(--amb);border-color:var(--amb);color:#fff}
+.st button[aria-pressed=true][data-s=n]{background:var(--red);border-color:var(--red);color:#fff}
+.st button[aria-pressed=true][data-s=e]{background:var(--sl);border-color:var(--sl);color:#fff}
+.st button[aria-pressed=true][data-s=x]{background:var(--mut);border-color:var(--mut);color:#fff}
+@media(max-width:760px){.ctl{grid-template-columns:1fr}}
+</style>
+<main>
+<section class="band view" id="v-evaluacion"><div class="wrap">
+ <div class="toolbar">
+  <input id="q" type="search" placeholder="Buscar control, política o referencia (ej. DSS02, contraseñas)">
+  <select id="fd"><option value="">Todos los dominios</option></select>
+  <select id="fs"><option value="">Todos los estados</option><option value="-">Sin evaluar</option><option value="c">Cumple</option><option value="p">Parcial</option><option value="n">No cumple</option><option value="e">Sin evidencia</option><option value="x">No aplica</option></select>
+ </div>
+ <p class="small">Estados: <b>Cumple</b> · <b>Parcial</b> y <b>No cumple</b> generan hallazgo · <b>Sin evidencia</b> queda como pendiente de verificación · <b>No aplica</b> se excluye del cálculo.</p>
+ <details class="add"><summary>+ Agregar un control propio de la empresa</summary>
+  <div class="fg" style="margin-top:12px">
+   <label>Dominio<select id="c-dom"></select></label>
+   <label>Impacto si falla<select id="c-imp"><option value="1">1 · Bajo</option><option value="2" selected>2 · Medio</option><option value="3">3 · Alto</option></select></label>
+   <label class="w">Pregunta de control<input id="c-q" placeholder="Ej. ¿Se realizan respaldos diarios de la base de datos?"></label>
+   <label>Criterio o referencia<input id="c-ref" placeholder="Ej. Política de respaldos · DSS04"></label>
+   <label>Evidencia a solicitar<input id="c-ev" placeholder="Ej. Bitácora de respaldos del último mes"></label>
+   <label>Riesgo si no se cumple<input id="c-ef" placeholder="Ej. Pérdida de información ante fallas"></label>
+   <label>Recomendación<input id="c-rec" placeholder="Ej. Programar y verificar respaldos diarios"></label>
+   <div class="w"><button class="btn" id="c-add">Agregar control</button> <span class="small" id="c-msg"></span></div>
+  </div>
+ </details>
+ <div id="list"></div>
+</div></section>
+
+<style>
+.fh{border:1px solid var(--line);border-left:6px solid var(--mut);border-radius:4px;padding:18px;margin-bottom:16px;background:var(--card)}
+.fh.Alto{border-left-color:var(--red)}.fh.Medio{border-left-color:var(--amb)}.fh.Bajo{border-left-color:var(--ok)}
+.fh header{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:baseline;margin-bottom:12px}
+.fh header h3{font-size:20px;flex:1 1 300px}
+.lvl{font-size:13px;font-weight:600;padding:2px 10px;border-radius:3px;color:#fff;white-space:nowrap}
+.lvl.Alto{background:var(--red)}.lvl.Medio{background:var(--amb)}.lvl.Bajo{background:var(--ok)}
+.fg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 16px}
+.fg label{font-size:13px;color:var(--mut);display:grid;gap:4px}.fg .w{grid-column:1/-1}
+.mx{display:grid;grid-template-columns:2.2em repeat(3,minmax(0,1fr));gap:4px;max-width:420px;font-size:13px;margin:6px 0 24px}
+.mx div{min-height:54px;display:grid;place-items:center;border-radius:3px;font-weight:600}
+.mx .h{min-height:auto;font-weight:400;color:var(--mut)}
+.empty{background:var(--pan);padding:24px;border-radius:4px}
+@media(max-width:600px){.fg{grid-template-columns:1fr}}
+</style>
+<section class="band view" id="v-hallazgos"><div class="wrap">
+ <div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:20px;align-items:end;flex-wrap:wrap">
+  <div><h2 style="font-size:clamp(26px,3.5vw,34px)">Hallazgos priorizados por riesgo</h2>
+  <p class="small" style="margin:6px 0 0">Cada hallazgo sigue la estructura condición · criterio · causa · efecto · recomendación. Ajuste probabilidad e impacto según la evidencia.</p></div>
+  <button class="btn alt" id="addm">+ Hallazgo manual</button>
+ </div>
+ <h3 style="font-size:17px;margin-top:22px">Matriz de riesgo (probabilidad × impacto)</h3>
+ <div class="mx" id="mx"></div>
+ <div id="flist"></div>
+</div></section>
+
+<style>
+.doc{max-width:860px;border:1px solid var(--line);padding:clamp(20px,4vw,48px);background:var(--card)}
+.doc h2{font-size:30px;margin-bottom:4px}.doc h3{font-size:20px;margin:26px 0 8px;border-bottom:1px solid var(--line);padding-bottom:4px}
+.doc table{width:100%;border-collapse:collapse;font-size:14px}.doc th,.doc td{border-bottom:1px solid var(--line);padding:8px 6px;text-align:left;vertical-align:top}
+.doc th{font-size:13px;color:var(--mut);font-weight:600}
+.doc p,.doc li{max-width:70ch}
+.note{font-size:13px;color:var(--mut);border-top:1px solid var(--line);margin-top:26px;padding-top:10px}
+</style>
+<section class="band view" id="v-propuesta"><div class="wrap">
+ <div class="toolbar"><button class="btn" id="cp">Copiar propuesta (texto)</button><span class="small" id="cpm"></span></div>
+ <article class="doc" id="doc"></article>
+</div></section>
+
+<section class="band view" id="v-respaldo"><div class="wrap" style="max-width:860px">
+ <h2 style="font-size:30px">Respaldo del trabajo</h2>
+ <p>El avance se guarda en este navegador. Para pasarlo a otro equipo o a un compañero, copie el respaldo y péguelo en el otro navegador.</p>
+ <div class="toolbar"><button class="btn" id="bk">Copiar respaldo</button><button class="btn alt" id="ld">Cargar respaldo pegado</button><button class="btn alt" id="demo">Cargar ejemplo de demostración</button><button class="btn alt" id="rs">Reiniciar todo</button></div>
+ <textarea id="bx" style="min-height:180px" placeholder="Pegue aquí un respaldo para cargarlo"></textarea>
+ <p class="small" id="bm"></p>
+ <p class="small">El ejemplo de demostración llena estados ficticios para practicar; no son hallazgos reales de ninguna empresa.</p>
+</div></section>
+</main>
+
+<script>
+{
+const DOM=[
+ ["Gobierno y organización","COBIT APO01 · EDM01"],
+ ["Gestión de riesgos","COBIT APO12 · EDM03"],
+ ["Soporte e incidentes","COBIT DSS02 · ITIL"],
+ ["Gestión de cambios","COBIT BAI06"],
+ ["Accesos e identidad (2FA)","COBIT APO13 · ISO/IEC 27001 · NIST"],
+ ["Protección de información (DLP)","COBIT APO14 · ISO/IEC 27001"],
+ ["Activos e inventario","COBIT BAI09 · ISO/IEC 27001"],
+ ["Garantías y SLA","COBIT BAI09 · contratos de proveedores"]];
+// id, dominio, pregunta, referencias, evidencia, condición, efecto, recomendación, impacto(1-3)
+const C=[
+["G1",0,"¿Existe un organigrama de TI aprobado y vigente?","APO01 · Manual de TI","Organigrama firmado y fecha de aprobación; validar número real de puestos.","El organigrama de TI no está aprobado o no coincide con los puestos reales.","Funciones sin responsable claro o duplicadas.","Actualizar y aprobar el organigrama de TI, conciliando puestos reales y documentados.",2],
+["G2",0,"¿Las funciones y responsabilidades de cada puesto de TI están documentadas?","APO01","Descriptores de puesto de gerencia, soporte, infraestructura y desarrollo.","Las responsabilidades por puesto no están documentadas de forma completa.","Dependencia de personas clave y falta de segregación de funciones.","Elaborar descriptores de puesto y una matriz de responsabilidades (RACI) para TI.",2],
+["G3",0,"¿Las políticas de TI tienen responsable, versión y fecha de revisión?","APO01 · Políticas de TI","Control de versiones de cada política y registro de revisión.","Las políticas de TI no muestran revisión periódica ni control de versiones.","Políticas desactualizadas frente a la operación real.","Definir un ciclo de revisión anual de políticas con responsable y control de versiones.",1],
+["R1",1,"¿Existe una matriz de riesgos de TI identificada y actualizada?","APO12 · EDM03","Matriz de riesgos con probabilidad, impacto y responsable.","No se cuenta con una matriz de riesgos de TI actualizada.","Riesgos tecnológicos sin priorizar ni tratar.","Construir y mantener una matriz de riesgos de TI revisada al menos semestralmente.",3],
+["R2",1,"¿Se da seguimiento a los planes de tratamiento de riesgos?","APO12","Actas o reportes de seguimiento de acciones de tratamiento.","Los planes de tratamiento de riesgos no tienen seguimiento documentado.","Riesgos identificados que permanecen sin atención.","Registrar responsables y fechas de cada acción y revisar su avance en comités de TI.",2],
+["S1",2,"¿Toda solicitud de soporte se registra mediante ticket electrónico?","DSS02 · Política de soporte","Muestra de solicitudes y su ticket correspondiente.","Existen solicitudes de soporte atendidas sin ticket registrado.","Pérdida de trazabilidad y de datos para medir el servicio.","Exigir registro en ticket para toda solicitud y revisar mensualmente atenciones sin ticket.",2],
+["S2",2,"¿Se cumple el plazo de respuesta definido en la política de soporte?","DSS02 · Política de soporte","Plazo definido por la empresa y muestra de tickets con fecha de registro y de primera respuesta.","Hay tickets cuya primera respuesta supera el plazo definido.","Insatisfacción de usuarios e interrupciones prolongadas.","Medir el indicador de tiempo de respuesta y reportarlo mensualmente a la Gerencia de TI.",2],
+["S3",2,"¿Se analizan las causas de incidentes recurrentes (gestión de problemas)?","DSS02 · Gestión de problemas","Registros de problemas, análisis de causa raíz y acciones correctivas.","Los incidentes recurrentes no tienen análisis de causa documentado.","Repetición de fallas y mayor costo de soporte.","Documentar análisis de causa raíz para incidentes repetidos y dar seguimiento a las acciones.",2],
+["M1",3,"¿Los cambios se inician con solicitud formal y aprobación?","BAI06 · Procedimiento de cambios","Muestra de cambios con solicitud y aprobación.","Se identificaron cambios aplicados sin solicitud o aprobación documentada.","Cambios no autorizados que afectan sistemas críticos (ERP, bases de datos).","Aplicar el procedimiento de cambios a todo cambio en producción y auditar una muestra trimestral.",3],
+["M2",3,"¿Los cambios se prueban antes de producción y tienen plan de reversión?","BAI06","Evidencia de pruebas y plan de reversión por cambio.","Los cambios no conservan evidencia de pruebas o plan de reversión.","Caídas de servicio sin forma rápida de volver atrás.","Incluir pruebas y plan de reversión como requisito obligatorio del formulario de cambio.",3],
+["A1",4,"¿Las altas de usuario se tramitan con solicitud formal autorizada por el jefe inmediato?","APO13 · Política de cuentas","Muestra de cuentas creadas y sus solicitudes de acceso.","Existen cuentas creadas sin solicitud formal o sin autorización del jefe inmediato.","Accesos otorgados sin justificación.","Conciliar cuentas activas contra solicitudes de acceso y bloquear altas sin autorización.",3],
+["A2",4,"¿Las cuentas del personal que sale se desactivan oportunamente?","APO13 · Política de cuentas","Lista de bajas de RR. HH. contra cuentas activas.","Se encontraron cuentas activas de personas que ya no laboran en la empresa.","Acceso indebido a ERP, correo u otros sistemas.","Coordinar con RR. HH. un aviso de bajas y desactivar cuentas el mismo día de la salida.",3],
+["A3",4,"¿La configuración técnica de contraseñas cumple la política de contraseñas?","Política de contraseñas · NIST SP 800-63B","Captura de la política de contraseñas configurada en el directorio o sistemas.","La configuración técnica de contraseñas no refleja lo establecido en la política.","Credenciales débiles fáciles de adivinar.","Alinear la configuración de contraseñas de los sistemas con la política vigente.",2],
+["A4",4,"¿Está activo el 2FA en correo, acceso remoto y cuentas administrativas?","APO13 · NIST SP 800-63B · CISA","Métodos 2FA activos y registros de autenticación.","El segundo factor no está activo en todas las cuentas críticas.","Uso de credenciales robadas para entrar a sistemas.","Activar 2FA de forma priorizada: administradores, acceso remoto y correo; preferir métodos resistentes al phishing.",3],
+["D1",5,"¿La información está clasificada según su sensibilidad?","ISO/IEC 27001 · Política de clasificación","Inventario de información clasificada (clientes, proveedores, RR. HH.).","La información no está clasificada según su nivel de sensibilidad.","No se sabe qué datos proteger con mayor prioridad.","Clasificar la información de clientes, proveedores y RR. HH. según su sensibilidad.",2],
+["D2",5,"¿Existen reglas DLP para los canales críticos (correo, USB, nube)?","Política de seguridad · Microsoft Learn DLP","Políticas DLP configuradas y canales cubiertos.","No hay reglas DLP para canales por donde sale información sensible.","Fuga de información confidencial por error o intención.","Definir reglas DLP iniciando en modo de alerta para correo y almacenamiento en la nube.",3],
+["D3",5,"¿Se revisan las alertas y excepciones generadas por DLP?","Política de seguridad","Registro de alertas revisadas y excepciones aprobadas.","Las alertas DLP no tienen revisión ni seguimiento documentado.","Incidentes detectados que nadie atiende.","Asignar responsable de revisión semanal de alertas y documentar excepciones aprobadas.",2],
+["I1",6,"¿Existe un inventario de hardware y software actualizado y centralizado?","BAI09 · ISO/IEC 27001 Anexo A","Inventario con fecha de actualización; contraste con equipos físicos.","El inventario de activos no está actualizado o no está centralizado.","Equipos y software fuera de control y sin protección.","Implementar inventario automático (p. ej. piloto con OCS Inventory NG) y contrastarlo con los registros de TI.",2],
+["I2",6,"¿El software instalado concilia con las licencias adquiridas?","BAI09","Reporte de instalaciones contra facturas y contratos de licencia.","Hay diferencias entre el software instalado y las licencias adquiridas.","Sanciones por licenciamiento y software no autorizado.","Conciliar trimestralmente instalaciones contra licencias y retirar software no aprobado.",2],
+["I3",6,"¿La asignación de equipos está documentada con responsable?","BAI09 · Política de asignación de equipos","Actas de entrega de equipos firmadas.","Equipos asignados sin acta de entrega o responsable registrado.","Pérdida de equipos sin responsable identificable.","Formalizar actas de entrega y devolución de equipos con responsable.",1],
+["W1",7,"¿Los equipos críticos (servidores, switches, firewalls) tienen garantía o soporte vigente?","BAI09 · Portal del fabricante","Números de serie consultados en el portal del fabricante.","Equipos críticos sin garantía o soporte vigente.","Paradas prolongadas y costos de reparación no previstos.","Registrar cobertura por equipo crítico y renovar o planificar reemplazo de los no cubiertos.",3],
+["W2",7,"¿Los contratos de soporte y SLA están documentados y centralizados?","BAI09 · gestión de SLA","Contratos, SLA y tiempos de respuesta pactados.","Los contratos y SLA de proveedores no están centralizados.","No saber a quién llamar ni qué tiempo de atención exigir.","Centralizar contratos y SLA, diferenciando tiempo de respuesta y tiempo de reparación.",2],
+["W3",7,"¿Existen alertas antes del vencimiento de garantías (90, 60 y 30 días)?","BAI09","Calendario o sistema de alertas de vencimiento.","No existen alertas previas al vencimiento de garantías.","Garantías que vencen sin renovarse a tiempo.","Configurar alertas a 90, 60 y 30 días del vencimiento de cada garantía y contrato.",1]];
+const SN={c:"Cumple",p:"Parcial",n:"No cumple",e:"Sin evidencia",x:"No aplica"};
+const PL={Alto:"0–30 días",Medio:"31–90 días",Bajo:"91–180 días"};
+const today=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
+const blank=()=>({h:{emp:"",area:"Departamento de Tecnologías de Información",eq:"",fecha:today(),marco:"COBIT 2019 e ISO/IEC 27001",pol:""},s:{},n:{},f:{},m:[],cc:[]});
+let S;try{S={...blank(),...JSON.parse(localStorage.getItem("audTI"))}}catch(e){S=blank()}
+const save=()=>{try{localStorage.setItem("audTI",JSON.stringify(S))}catch(e){}};
+const BASE=C.slice();const syncC=()=>{C.length=0;BASE.forEach(c=>C.push(c));(S.cc||[]).forEach(c=>C.push(c))};syncC();
+const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const $=id=>document.getElementById(id);
+const lvl=(p,i)=>{const r=p*i;return r>=6?"Alto":r>=3?"Medio":"Bajo"};
+
+// datos generales
+const HF={emp:"f-emp",area:"f-area",eq:"f-eq",fecha:"f-fecha",marco:"f-marco",pol:"f-pol"};
+for(const k in HF){const el=$(HF[k]);el.value=S.h[k]||"";el.addEventListener("input",()=>{S.h[k]=el.value;save();renderDoc()})}
+
+// filtro dominios
+$("c-dom").innerHTML=DOM.map((d,i)=>`<option value="${i}">${esc(d[0])}</option>`).join("");
+$("c-add").addEventListener("click",()=>{const q=$("c-q").value.trim();if(!q){$("c-msg").textContent="Escriba la pregunta de control.";return}
+ S.ccn=(S.ccn||0)+1;const id="P"+S.ccn;const ef=$("c-ef").value.trim(),rec=$("c-rec").value.trim();
+ S.cc.push([id,+$("c-dom").value,q,$("c-ref").value.trim()||"Control propio",$("c-ev").value.trim()||"Por definir",
+  "No se cumple el control: "+q.replace(/[¿?]/g,"")+".",ef||"Por definir según la evidencia.",rec||"Definir acción correctiva.",+$("c-imp").value]);
+ ["c-q","c-ref","c-ev","c-ef","c-rec"].forEach(k=>$(k).value="");syncC();save();renderAll();$("c-msg").textContent="Control "+id+" agregado al final de su dominio."});
+$("fd").innerHTML+=DOM.map((d,i)=>`<option value="${i}">${esc(d[0])}</option>`).join("");
+
+function findings(){
+ const out=[];
+ C.forEach(c=>{const st=S.s[c[0]];if(st!=="p"&&st!=="n")return;
+  const o=S.f[c[0]]||{};const note=S.n[c[0]];
+  out.push({id:c[0],auto:1,t:c[2].replace(/[¿?]/g,""),dom:DOM[c[1]][0],
+   cond:o.cond??((st==="p"?"Cumplimiento parcial: ":"")+c[5]+(note?" Evidencia: "+note:"")),
+   crit:o.crit??c[3],causa:o.causa??"",ef:o.ef??c[6],rec:o.rec??c[7],resp:o.resp??"Gerencia de TI",
+   p:+(o.p??(st==="n"?3:2)),i:+(o.i??c[8]),st})});
+ S.m.forEach((m,k)=>out.push({...m,id:"X"+(k+1),auto:0,k,p:+m.p,i:+m.i}));
+ out.forEach(f=>f.lv=lvl(f.p,f.i));
+ return out.sort((a,b)=>b.p*b.i-a.p*a.i);
+}
+
+function renderSum(){
+ const ev=C.filter(c=>S.s[c[0]]).length;
+ const F=findings();const alto=F.filter(f=>f.lv==="Alto").length;
+ const pend=C.filter(c=>S.s[c[0]]==="e").length;
+ $("kpis").innerHTML=[[ev+"/"+C.length,"controles evaluados"],[F.length,"hallazgos"],[alto,"de riesgo alto"],[pend,"pendientes de evidencia"]]
+  .map(k=>`<div class="kpi"><b>${k[0]}</b><span>${k[1]}</span></div>`).join("");
+ $("bars").innerHTML=`<div class="small" style="margin-bottom:4px">Cumplimiento por dominio (Cumple = 1, Parcial = 0,5)</div>`+DOM.map((d,i)=>{
+  const cs=C.filter(c=>c[1]===i&&["c","p","n"].includes(S.s[c[0]]));
+  const v=cs.length?Math.round(cs.reduce((a,c)=>a+(S.s[c[0]]==="c"?1:S.s[c[0]]==="p"?.5:0),0)/cs.length*100):null;
+  return `<div class="r"><span>${esc(d[0].replace(/ \(.*\)/,""))}</span><div class="t"><i style="width:${v??0}%"></i></div><em>${v===null?"—":v+"%"}</em></div>`}).join("");
+ $("nh").textContent=F.length?"("+F.length+")":"";
+}
+
+function renderList(){
+ const q=$("q").value.toLowerCase(),fd=$("fd").value,fs=$("fs").value;
+ let h="";
+ DOM.forEach((d,i)=>{
+  if(fd!==""&&+fd!==i)return;
+  const cs=C.filter(c=>c[1]===i&&(!q||(c[2]+c[3]+c[4]).toLowerCase().includes(q))&&(!fs||(fs==="-"?!S.s[c[0]]:S.s[c[0]]===fs)));
+  if(!cs.length)return;
+  h+=`<div class="dom"><h2>${esc(d[0])}</h2><span>${esc(d[1])}</span></div>`+cs.map(c=>`
+  <div class="ctl"><div><h3>${c[0]} · ${esc(c[2])}</h3>
+   ${c[3].split(" · ").map(r=>`<span class="ref">${esc(r)}</span>`).join("")}
+   <p class="ev"><b>Evidencia a solicitar:</b> ${esc(c[4])}</p>${c[0][0]==="P"?`<button class="btn alt" style="min-height:36px;margin-top:8px;font-size:14px" data-rm="${c[0]}">Quitar control propio</button>`:""}</div>
+   <div><div class="st" role="group" aria-label="Estado de ${c[0]}">${Object.keys(SN).map(k=>`<button data-c="${c[0]}" data-s="${k}" aria-pressed="${S.s[c[0]]===k}">${SN[k]}</button>`).join("")}</div>
+   <textarea data-n="${c[0]}" placeholder="Observación o evidencia revisada (ej. 3 de 10 tickets superan 1 día)">${esc(S.n[c[0]]||"")}</textarea></div></div>`).join("");
+ });
+ $("list").innerHTML=h||`<div class="empty">Ningún control coincide con el filtro.</div>`;
+}
+$("list").addEventListener("click",e=>{const rm=e.target.dataset.rm;if(rm){S.cc=S.cc.filter(c=>c[0]!==rm);delete S.s[rm];delete S.n[rm];delete S.f[rm];syncC();save();renderAll();return}
+ const b=e.target.closest("button[data-c]");if(!b)return;
+ const id=b.dataset.c;S.s[id]=S.s[id]===b.dataset.s?undefined:b.dataset.s;if(!S.s[id])delete S.s[id];
+ save();b.parentNode.querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",S.s[id]===x.dataset.s));renderSum();renderDoc()});
+$("list").addEventListener("input",e=>{const t=e.target.dataset.n;if(!t)return;S.n[t]=e.target.value;save();renderDoc()});
+["q","fd","fs"].forEach(id=>$(id).addEventListener("input",renderList));
+
+const FLD=[["cond","Condición (lo que se encontró)",1],["crit","Criterio (norma o política)",0],["causa","Causa (por qué ocurre)",0],["ef","Efecto / riesgo",1],["rec","Recomendación",1],["resp","Responsable",0]];
+function renderF(){
+ const F=findings();
+ let mx=`<div class="h"></div>`+[1,2,3].map(i=>`<div class="h">Impacto ${["bajo","medio","alto"][i-1]}</div>`).join("");
+ for(let p=3;p>=1;p--){mx+=`<div class="h" title="Probabilidad">P${p}</div>`;
+  for(let i=1;i<=3;i++){const l=lvl(p,i),n=F.filter(f=>f.p===p&&f.i===i).length;
+   mx+=`<div style="background:color-mix(in srgb,var(--${l==="Alto"?"red":l==="Medio"?"amb":"ok"}) ${n?70:18}%,transparent);color:${n?"#fff":"var(--mut)"}">${n||""}</div>`}}
+ $("mx").innerHTML=mx;
+ $("flist").innerHTML=F.length?F.map((f,x)=>`
+ <article class="fh ${f.lv}"><header><span class="small">H-${String(x+1).padStart(2,"0")} · ${esc(f.dom)}</span><h3>${esc(f.t)}</h3><span class="lvl ${f.lv}">Riesgo ${f.lv}</span></header>
+ <div class="fg">${FLD.map(([k,l,w])=>`<label class="${w?"w":""}">${l}${k==="resp"?`<input data-f="${f.id}" data-k="${k}" value="${esc(f[k])}">`:`<textarea data-f="${f.id}" data-k="${k}">${esc(f[k])}</textarea>`}</label>`).join("")}
+ <label>Probabilidad<select data-f="${f.id}" data-k="p">${[1,2,3].map(v=>`<option value="${v}" ${f.p===v?"selected":""}>${v} · ${["Baja","Media","Alta"][v-1]}</option>`).join("")}</select></label>
+ <label>Impacto<select data-f="${f.id}" data-k="i">${[1,2,3].map(v=>`<option value="${v}" ${f.i===v?"selected":""}>${v} · ${["Bajo","Medio","Alto"][v-1]}</option>`).join("")}</select></label>
+ ${f.auto?"":`<label class="w">Título<input data-f="${f.id}" data-k="t" value="${esc(f.t)}"></label><div class="w"><button class="btn alt" data-del="${f.k}">Eliminar hallazgo manual</button></div>`}
+ </div></article>`).join(""):`<div class="empty"><b>Aún no hay hallazgos.</b> Marque controles como Parcial o No cumple en la pestaña 1, o agregue un hallazgo manual.</div>`;
+}
+function setF(id,k,v){
+ if(id[0]==="X"){S.m[+id.slice(1)-1][k]=v}else{(S.f[id]=S.f[id]||{})[k]=v}
+ save();renderSum();renderDoc();
+}
+$("flist").addEventListener("input",e=>{const t=e.target;if(!t.dataset.f)return;setF(t.dataset.f,t.dataset.k,t.value);if(t.tagName==="SELECT")renderF()});
+$("flist").addEventListener("click",e=>{const d=e.target.dataset.del;if(d===undefined)return;S.m.splice(+d,1);save();renderAll()});
+$("addm").addEventListener("click",()=>{S.m.push({t:"Nuevo hallazgo",dom:"Otro",cond:"",crit:"",causa:"",ef:"",rec:"",resp:"Gerencia de TI",p:2,i:2});save();renderAll()});
+
+function propData(){
+ const F=findings(),H=S.h;
+ const ev=C.filter(c=>["c","p","n"].includes(S.s[c[0]]));
+ const pct=ev.length?Math.round(ev.reduce((a,c)=>a+(S.s[c[0]]==="c"?1:S.s[c[0]]==="p"?.5:0),0)/ev.length*100):null;
+ const pend=C.filter(c=>S.s[c[0]]==="e");
+ const cum=C.filter(c=>S.s[c[0]]==="c");
+ return {F,H,ev,pct,pend,cum,cnt:l=>F.filter(f=>f.lv===l).length};
+}
+function renderDoc(){
+ const {F,H,ev,pct,pend,cum,cnt}=propData();
+ $("doc").innerHTML=`<p class="small">Propuesta de auditoría · ${esc(H.fecha)}</p>
+ <h2>Informe de hallazgos y propuesta de mejora</h2>
+ <p><b>${esc(H.emp||"Empresa sin nombre")}</b> · ${esc(H.area)}${H.eq?`<br>Equipo auditor: ${esc(H.eq)}`:""}</p>
+ <h3>1. Objetivo y alcance</h3>
+ <p>Evaluar el diseño y la aplicación de los controles de TI de ${esc(H.emp||"la empresa")} tomando como referencia ${esc(H.marco)}${H.pol?` y sus políticas internas (${esc(H.pol)})`:" y sus políticas internas"}. Se revisaron ${ev.length} de ${C.length} controles en ${DOM.length} dominios.</p>
+ <h3>2. Resumen</h3>
+ <p>${ev.length?`El cumplimiento estimado de los controles evaluados es de <b>${pct}%</b>. Se identificaron <b>${F.length}</b> hallazgo(s): ${cnt("Alto")} de riesgo alto, ${cnt("Medio")} medio y ${cnt("Bajo")} bajo. ${cum.length} control(es) se consideran conformes.`:"Aún no hay controles evaluados con evidencia."}${pend.length?` ${pend.length} control(es) quedan pendientes de verificación por falta de evidencia y no se presentan como hallazgos.`:""}</p>
+ <h3>3. Hallazgos</h3>
+ ${F.length?F.map((f,x)=>`<p><b>H-${String(x+1).padStart(2,"0")} · ${esc(f.t)}</b> — Riesgo ${f.lv} (P${f.p} × I${f.i})<br>
+ <b>Condición:</b> ${esc(f.cond)}<br><b>Criterio:</b> ${esc(f.crit)}${f.causa?`<br><b>Causa:</b> ${esc(f.causa)}`:""}<br><b>Efecto:</b> ${esc(f.ef)}<br><b>Recomendación:</b> ${esc(f.rec)}</p>`).join(""):"<p>Sin hallazgos registrados.</p>"}
+ <h3>4. Plan de acción propuesto</h3>
+ ${F.length?`<table class="stack"><thead><tr><th>N.º</th><th>Acción</th><th>Responsable</th><th>Plazo</th></tr></thead><tbody>${F.map((f,x)=>`<tr><td>H-${String(x+1).padStart(2,"0")}</td><td>${esc(f.rec)}</td><td>${esc(f.resp)}</td><td style="white-space:nowrap">${PL[f.lv]}</td></tr>`).join("")}</tbody></table>`:"<p>Se completará cuando existan hallazgos.</p>"}
+ ${pend.length?`<h3>5. Pendientes de verificación</h3><ul>${pend.map(c=>`<li>${c[0]} · ${esc(c[2])} <span class="small">— Solicitar: ${esc(c[4])}</span></li>`).join("")}</ul>`:""}
+ <h3>${pend.length?6:5}. Conclusión</h3>
+ <p>${F.length?`Se recomienda atender primero los hallazgos de riesgo alto en un plazo de 0 a 30 días y dar seguimiento a los demás según el plan de acción, conservando evidencia de cada acción para su verificación posterior.`:`Con la evidencia revisada no se registran hallazgos; se recomienda mantener la revisión periódica de los controles.`}</p>
+ <p class="note">Los plazos se asignan por nivel de riesgo (alto 0–30, medio 31–90, bajo 91–180 días). Los hallazgos se basan solo en la evidencia registrada; no constituyen una certificación de cumplimiento.</p>`;
+}
+$("cp").addEventListener("click",async()=>{
+ const t=$("doc").innerText;
+ try{await navigator.clipboard.writeText(t);$("cpm").textContent="Copiado. Péguelo en Word o Google Docs."}
+ catch(e){$("cpm").textContent="El navegador no permitió copiar; seleccione el texto del informe manualmente."}
+});
+
+// respaldo
+$("bk").addEventListener("click",async()=>{const t=JSON.stringify(S);$("bx").value=t;
+ try{await navigator.clipboard.writeText(t);$("bm").textContent="Respaldo copiado al portapapeles."}catch(e){$("bm").textContent="Respaldo mostrado en el cuadro; cópielo manualmente."}});
+$("ld").addEventListener("click",()=>{try{const o=JSON.parse($("bx").value);if(!o.h||!o.s)throw 0;S={...blank(),...o};syncC();save();loadH();renderAll();$("bm").textContent="Respaldo cargado."}catch(e){$("bm").textContent="El texto pegado no es un respaldo válido."}});
+let armed=0;
+$("rs").addEventListener("click",()=>{if(!armed){armed=1;$("rs").textContent="Pulse otra vez para confirmar";setTimeout(()=>{armed=0;$("rs").textContent="Reiniciar todo"},4000);return}
+ S=blank();syncC();save();loadH();renderAll();armed=0;$("rs").textContent="Reiniciar todo";$("bm").textContent="Se reinició la evaluación."});
+$("demo").addEventListener("click",()=>{S=blank();S.h.emp="Empresa de ejemplo S. A.";S.h.eq="Grupo de demostración";
+ Object.assign(S.s,{G1:"c",G2:"p",R1:"n",S1:"c",S2:"p",M1:"c",M2:"p",A1:"c",A2:"n",A4:"e",D1:"p",D2:"e",I1:"p",W1:"e",W2:"n"});
+ Object.assign(S.n,{S2:"Ejemplo: 3 de 10 tickets revisados superan un día laborable.",A2:"Ejemplo: 2 cuentas activas de personal dado de baja."});
+ syncC();save();loadH();renderAll();$("bm").textContent="Ejemplo ficticio cargado para practicar."});
+function loadH(){for(const k in HF)$(HF[k]).value=S.h[k]||""}
+
+function renderAll(){renderSum();renderList();renderF();renderDoc()}
+function route(){const v=(location.hash||"#evaluacion").slice(1);const ok=["evaluacion","hallazgos","propuesta","respaldo"].includes(v)?v:"evaluacion";
+ document.querySelectorAll(".view").forEach(s=>s.classList.toggle("on",s.id==="v-"+ok));
+ document.querySelectorAll("nav.tabs a").forEach(a=>a.classList.toggle("on",a.dataset.v===ok));
+ if(ok==="hallazgos")renderF();if(ok==="propuesta")renderDoc()}
+window.addEventListener("hashchange",route);
+renderAll();route();
+}
+</script>
+</body>
+</html>
